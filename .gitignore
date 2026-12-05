@@ -1,0 +1,15 @@
+.DS_Store
+build/
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+
+# Rust
+rust/target/
+rust/out/
+
+# Downloaded / built tools (recreate with scripts/setup-tools.sh)
+tools/
+
+# Built from rust/ by scripts/build-rust.sh
+Frameworks/

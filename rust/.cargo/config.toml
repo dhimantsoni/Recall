@@ -1,0 +1,6 @@
+[env]
+PROTOC = { value = "../tools/protoc/bin/protoc", relative = true }
+DESCRIPTORS_BIN = { value = "out/descriptors.bin", relative = true }
+STRINGS_PY = { value = "out/unused/_fluent.py", relative = true }
+STRINGS_TS = { value = "out/unused/ftl.ts", relative = true }
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"

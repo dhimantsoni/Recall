@@ -1,0 +1,172 @@
+//
+//  CardWebView.swift
+//  Recall
+//
+//  Created by Dhimant Soni on 12/5/26.
+//
+
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Renders card HTML the way desktop Anki does: note-type CSS, a
+/// `.card.cardN` body, and images loaded from the collection's media folder.
+struct CardWebView: UIViewRepresentable {
+    let html: String
+    let css: String
+    let cardOrdinal: UInt32
+    let mediaFolder: URL
+    var onPlay: (_ index: Int, _ questionSide: Bool) -> Void
+    var onTap: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(MediaSchemeHandler(folder: mediaFolder), forURLScheme: MediaSchemeHandler.scheme)
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(context.coordinator, name: "recall")
+
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.navigationDelegate = context.coordinator
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        let page = Self.page(body: html, css: css, ordinal: cardOrdinal, dark: colorScheme == .dark)
+        guard page != context.coordinator.lastPage else { return }
+        context.coordinator.lastPage = page
+        web.loadHTMLString(page, baseURL: URL(string: "\(MediaSchemeHandler.scheme)://media/"))
+    }
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "recall")
+    }
+
+    // MARK: - HTML
+
+    static func page(body: String, css: String, ordinal: UInt32, dark: Bool) -> String {
+        let bodyClass = "card card\(ordinal + 1)" + (dark ? " nightMode night_mode" : "")
+        return """
+        <!doctype html>
+        <html class="\(dark ? "night-mode" : "")">
+        <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+        <style>
+        html { -webkit-text-size-adjust: 100%; }
+        body { margin: 0; padding: 20px 16px 40px; overflow-wrap: break-word;
+               font-family: -apple-system, sans-serif; color: \(dark ? "#e8e8e8" : "#111");
+               background: transparent; }
+        html.night-mode { background-color: #1c1c1e; }
+        img { max-width: 100%; height: auto; }
+        .replay-button { display: inline-flex; vertical-align: middle; border: none;
+               background: transparent; padding: 2px 4px; cursor: pointer; }
+        .replay-button svg { width: 32px; height: 32px; }
+        .replay-button circle { fill: \(dark ? "#3a3a3c" : "#e5e5ea"); }
+        .replay-button path { fill: \(dark ? "#fff" : "#111"); }
+        </style>
+        <style>\(css)</style>
+        <style>
+        /* Like desktop Anki: night mode beats the stock `.card { background: white; color: black }`,
+           while more specific `.nightMode …` rules in the note type still win. */
+        html.night-mode, .nightMode.card { background-color: #1c1c1e; color: #e8e8e8; }
+        </style>
+        </head>
+        <body class="\(bodyClass)">
+        <div id="qa">\(replacePlayMarkers(stripTypeAnswer(body)))</div>
+        <script>
+        document.addEventListener('click', function (e) {
+          if (e.target.closest('a, button, input, textarea, summary, details, video, audio')) return;
+          window.webkit.messageHandlers.recall.postMessage({ type: 'tap' });
+        });
+        </script>
+        </body>
+        </html>
+        """
+    }
+
+    /// `[anki:play:q:0]` → a replay button that posts back to Swift.
+    private static func replacePlayMarkers(_ html: String) -> String {
+        let regex = /\[anki:play:(q|a):(\d+)\]/
+        return html.replacing(regex) { match in
+            let side = match.output.1
+            let index = match.output.2
+            return """
+            <button class="replay-button" onclick="event.stopPropagation();window.webkit.messageHandlers.recall.postMessage({type:'play',side:'\(side)',index:\(index)})">\
+            <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/><path d="M56.502,32.301l-37.502,20.101l0.329,-40.804l37.173,20.703Z"/></svg></button>
+            """
+        }
+    }
+
+    /// Type-in-the-answer isn't supported yet; drop the `[[type:…]]` field marker.
+    private static func stripTypeAnswer(_ html: String) -> String {
+        html.replacing(/\[\[type:[^\]]+\]\]/, with: "")
+    }
+
+    // MARK: - Coordinator
+
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        var parent: CardWebView?
+        var lastPage: String?
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+            switch type {
+            case "play":
+                if let index = body["index"] as? Int, let side = body["side"] as? String {
+                    parent?.onPlay(index, side == "q")
+                }
+            case "tap":
+                parent?.onTap()
+            default:
+                break
+            }
+        }
+
+        // Open real links (http/https) in Safari, keep everything else in-card.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if action.navigationType == .linkActivated, let url = action.request.url,
+               ["http", "https"].contains(url.scheme) {
+                await UIApplication.shared.open(url)
+                return .cancel
+            }
+            return .allow
+        }
+    }
+}
+
+/// Serves `recall-media://media/<file>` from the collection.media folder.
+final class MediaSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "recall-media"
+    let folder: URL
+
+    init(folder: URL) {
+        self.folder = folder
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let name = url.path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let file = folder.appending(path: name)
+        // Refuse anything that escapes the media folder.
+        guard file.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path),
+              let data = try? Data(contentsOf: file) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}

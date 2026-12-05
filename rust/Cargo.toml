@@ -1,0 +1,33 @@
+[package]
+name = "recall_bridge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "C FFI over Anki's Rust backend for the Recall iOS app"
+
+[lib]
+name = "recall_bridge"
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gen-swift"
+path = "src/gen_swift.rs"
+
+[dependencies]
+anki = { path = "../vendor/anki/rslib", features = ["rustls"] }
+anki_proto_gen = { path = "../vendor/anki/rslib/proto_gen" }
+prost-reflect = "0.14.7"
+anyhow = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0

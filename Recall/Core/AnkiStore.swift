@@ -1,0 +1,261 @@
+//
+//  AnkiStore.swift
+//  Recall
+//
+//  Created by Dhimant Soni on 12/5/26.
+//
+
+import Foundation
+import Observation
+
+/// App-wide state: the open collection, deck tree, and AnkiWeb sync.
+@Observable
+@MainActor
+final class AnkiStore {
+    enum SyncPhase: Equatable {
+        case idle
+        case syncing(String)
+        /// Local and AnkiWeb have diverged; user must pick a direction.
+        case needsFullSyncChoice(serverMediaUsn: Int32)
+    }
+
+    let backend: AnkiBackend
+    let paths: CollectionPaths
+
+    private(set) var deckTree: Anki_Decks_DeckTreeNode?
+    private(set) var credentials: SyncCredentials?
+    private(set) var syncPhase: SyncPhase = .idle
+    private(set) var mediaStatus: String?
+    private(set) var lastSyncMessage: String?
+    var errorMessage: String?
+
+    private var isOpen = false
+
+    init(paths: CollectionPaths = .default) throws {
+        self.paths = paths
+        backend = try AnkiBackend()
+        credentials = SyncCredentials.load()
+        try openCollection()
+        refreshDecks()
+    }
+
+    // MARK: - Collection
+
+    private func openCollection() throws {
+        try paths.ensureExists()
+        var req = Anki_Collection_OpenCollectionRequest()
+        req.collectionPath = paths.collection.path(percentEncoded: false)
+        req.mediaFolderPath = paths.mediaFolder.path(percentEncoded: false)
+        req.mediaDbPath = paths.mediaDB.path(percentEncoded: false)
+        try backend.openCollection(req)
+        isOpen = true
+    }
+
+    func refreshDecks() {
+        do {
+            var req = Anki_Decks_DeckTreeRequest()
+            req.now = Int64(Date().timeIntervalSince1970)
+            deckTree = try backend.deckTree(req)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func selectDeck(_ id: Int64) throws {
+        var deckID = Anki_Decks_DeckId()
+        deckID.did = id
+        _ = try backend.setCurrentDeck(deckID)
+    }
+
+    var studiedToday: String? {
+        try? backend.studiedToday().val
+    }
+
+    // MARK: - Import
+
+    func importPackage(at url: URL) async {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        // Copy into our sandbox first: the Rust side reads it with plain file IO.
+        let tmp = URL.temporaryDirectory.appending(path: url.lastPathComponent)
+        do {
+            try? FileManager.default.removeItem(at: tmp)
+            try FileManager.default.copyItem(at: url, to: tmp)
+        } catch {
+            errorMessage = "Couldn't read \(url.lastPathComponent): \(error.localizedDescription)"
+            return
+        }
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        syncPhase = .syncing("Importing \(url.lastPathComponent)…")
+        defer { syncPhase = .idle }
+
+        let backend = self.backend
+        let path = tmp.path(percentEncoded: false)
+        do {
+            let response = try await Task.detached {
+                var options = try backend.getImportAnkiPackagePresets()
+                options.withScheduling = true
+                var req = Anki_ImportExport_ImportAnkiPackageRequest()
+                req.packagePath = path
+                req.options = options
+                return try backend.importAnkiPackage(req)
+            }.value
+            lastSyncMessage = "Imported \(response.log.new.count) new, \(response.log.updated.count) updated notes."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        refreshDecks()
+    }
+
+    // MARK: - AnkiWeb
+
+    func login(username: String, password: String) async throws {
+        let backend = self.backend
+        var req = Anki_Sync_SyncLoginRequest()
+        req.username = username
+        req.password = password
+        let auth = try await Task.detached { try backend.syncLogin(req) }.value
+        let creds = SyncCredentials(
+            username: username,
+            hkey: auth.hkey,
+            endpoint: auth.hasEndpoint ? auth.endpoint : nil
+        )
+        creds.save()
+        credentials = creds
+    }
+
+    func logout() {
+        SyncCredentials.delete()
+        credentials = nil
+    }
+
+    var isSyncing: Bool {
+        if case .syncing = syncPhase { return true }
+        return false
+    }
+
+    func sync() async {
+        guard let creds = credentials, !isSyncing else { return }
+        syncPhase = .syncing("Syncing…")
+        lastSyncMessage = nil
+
+        let backend = self.backend
+        var req = Anki_Sync_SyncCollectionRequest()
+        req.auth = creds.auth
+        req.syncMedia = false
+
+        do {
+            let response = try await Task.detached { try backend.syncCollection(req) }.value
+            if response.hasNewEndpoint {
+                updateEndpoint(response.newEndpoint)
+            }
+            if !response.serverMessage.isEmpty {
+                lastSyncMessage = response.serverMessage
+            }
+
+            switch response.required {
+            case .noChanges, .normalSync:
+                finishSync()
+                startMediaSync()
+            case .fullSync:
+                syncPhase = .needsFullSyncChoice(serverMediaUsn: response.serverMediaUsn)
+            case .fullDownload:
+                await fullSync(upload: false, serverMediaUsn: response.serverMediaUsn)
+            case .fullUpload:
+                await fullSync(upload: true, serverMediaUsn: response.serverMediaUsn)
+            case .UNRECOGNIZED:
+                finishSync()
+            }
+        } catch {
+            handleSyncError(error)
+        }
+    }
+
+    /// Replaces one side entirely. Download overwrites this device; upload
+    /// overwrites AnkiWeb (and every other device on their next sync).
+    func fullSync(upload: Bool, serverMediaUsn: Int32) async {
+        guard let creds = credentials else { return }
+        syncPhase = .syncing(upload ? "Uploading to AnkiWeb…" : "Downloading from AnkiWeb…")
+
+        let backend = self.backend
+        var req = Anki_Sync_FullUploadOrDownloadRequest()
+        req.auth = creds.auth
+        req.upload = upload
+        req.serverUsn = serverMediaUsn
+        do {
+            try await Task.detached { try backend.fullUploadOrDownload(req) }.value
+            finishSync()
+            startMediaSync()
+        } catch {
+            handleSyncError(error)
+        }
+    }
+
+    func cancelFullSyncChoice() {
+        syncPhase = .idle
+    }
+
+    func abortSync() {
+        try? backend.abortSync()
+    }
+
+    private func finishSync() {
+        syncPhase = .idle
+        refreshDecks()
+    }
+
+    private func handleSyncError(_ error: Error) {
+        syncPhase = .idle
+        if let ankiError = error as? AnkiError {
+            if ankiError.isInterrupted { return }
+            if ankiError.isAuthError {
+                logout()
+                errorMessage = "Your AnkiWeb login expired. Please log in again."
+                return
+            }
+        }
+        errorMessage = error.localizedDescription
+        refreshDecks()
+    }
+
+    private func updateEndpoint(_ endpoint: String) {
+        guard var creds = credentials else { return }
+        creds.endpoint = endpoint
+        creds.save()
+        credentials = creds
+    }
+
+    /// Media syncs in the background on the Rust side; poll for progress.
+    private func startMediaSync() {
+        guard let creds = credentials else { return }
+        do {
+            try backend.syncMedia(creds.auth)
+        } catch {
+            mediaStatus = "Media sync failed: \(error.localizedDescription)"
+            return
+        }
+        let backend = self.backend
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(500))
+                let status: Anki_Sync_MediaSyncStatusResponse
+                do {
+                    status = try await Task.detached { try backend.mediaSyncStatus() }.value
+                } catch {
+                    self?.mediaStatus = "Media sync failed: \(error.localizedDescription)"
+                    return
+                }
+                guard status.active else {
+                    self?.mediaStatus = nil
+                    return
+                }
+                let p = status.progress
+                self?.mediaStatus = [p.checked, p.added, p.removed]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+            }
+        }
+    }
+}

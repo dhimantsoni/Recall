@@ -1,0 +1,5 @@
+module RecallBridge {
+    header "recall_bridge.h"
+    link "recall_bridge"
+    export *
+}
