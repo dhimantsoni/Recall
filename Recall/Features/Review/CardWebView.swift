@@ -18,6 +18,10 @@ struct CardWebView: UIViewRepresentable {
     let mediaFolder: URL
     var onPlay: (_ index: Int, _ questionSide: Bool) -> Void
     var onTap: () -> Void
+    /// When true, panning the card reports its translation for swipe-to-rate.
+    var swipeEnabled = false
+    var onDrag: (CGSize) -> Void = { _ in }
+    var onDragEnded: (_ translation: CGSize, _ velocity: CGSize) -> Void = { _, _ in }
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -35,6 +39,18 @@ struct CardWebView: UIViewRepresentable {
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.navigationDelegate = context.coordinator
+        // The card itself moves; its contents shouldn't rubber-band inside the border.
+        web.scrollView.bounces = false
+        web.scrollView.alwaysBounceVertical = false
+        web.scrollView.alwaysBounceHorizontal = false
+
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
+        web.addGestureRecognizer(pan)
+        // Scrolling only gets a turn when the swipe declines (question side, or a
+        // vertical drag on a card long enough to need scrolling).
+        web.scrollView.panGestureRecognizer.require(toFail: pan)
+        context.coordinator.webView = web
         return web
     }
 
@@ -112,9 +128,37 @@ struct CardWebView: UIViewRepresentable {
 
     // MARK: - Coordinator
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIGestureRecognizerDelegate {
         var parent: CardWebView?
         var lastPage: String?
+        weak var webView: WKWebView?
+
+        @objc func handlePan(_ pan: UIPanGestureRecognizer) {
+            let t = pan.translation(in: pan.view)
+            let translation = CGSize(width: t.x, height: t.y)
+            switch pan.state {
+            case .changed:
+                parent?.onDrag(translation)
+            case .ended, .cancelled:
+                let v = pan.velocity(in: pan.view)
+                parent?.onDragEnded(translation, CGSize(width: v.x, height: v.y))
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer, parent?.swipeEnabled == true else { return false }
+            let v = pan.velocity(in: pan.view)
+            if abs(v.x) > abs(v.y) { return true }
+            // Vertical swipes only when the card fits on screen; otherwise let it scroll.
+            guard let scroll = webView?.scrollView else { return true }
+            return scroll.contentSize.height <= scroll.bounds.height + 1
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            false
+        }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
