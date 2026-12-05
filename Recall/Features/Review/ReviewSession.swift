@@ -35,6 +35,15 @@ final class ReviewSession {
     private(set) var canUndo = false
     private(set) var congrats: Anki_Scheduler_CongratsInfoResponse?
     var errorMessage: String?
+    /// What's in the type-in-the-answer box, if the card has one.
+    var typedAnswer = ""
+    /// Expected text for `{{type:…}}` cards; nil when the card has no answer box.
+    private(set) var typeAnswer: TypeAnswer?
+
+    struct TypeAnswer {
+        var expected: String
+        var combining: Bool
+    }
 
     let audio = AudioPlayer()
     private var shownAt = Date()
@@ -52,6 +61,12 @@ final class ReviewSession {
 
     func showAnswer() {
         guard rendered != nil, side == .question else { return }
+        if let typeAnswer, var updated = rendered {
+            // Build the new value first: reading `rendered` inside an optional-chained
+            // write to it is an exclusivity violation (crashes at runtime).
+            updated.answerHTML = Self.replaceTypeMarker(in: updated.answerHTML, with: compare(typeAnswer))
+            rendered = updated
+        }
         side = .answer
         playAudio(for: .answer)
     }
@@ -128,6 +143,7 @@ final class ReviewSession {
             }
             isFinished = false
             current = next
+            typedAnswer = ""
             rendered = try render(next.card)
             buttonLabels = (try? backend.describeNextStates(next.states).vals) ?? []
             side = .question
@@ -149,14 +165,81 @@ final class ReviewSession {
         let q = try extractAV(question, questionSide: true)
         let a = try extractAV(answer, questionSide: false)
 
+        typeAnswer = typeAnswerInfo(in: q.text, card: card)
+        let questionHTML = Self.replaceTypeMarker(in: q.text, with: typeAnswer == nil ? "" : Self.typeAnswerInput)
+        // The answer side's marker becomes the comparison once the answer is shown.
+        let answerHTML = typeAnswer == nil ? Self.replaceTypeMarker(in: a.text, with: "") : a.text
+
         return Rendered(
-            questionHTML: q.text,
-            answerHTML: a.text,
+            questionHTML: questionHTML,
+            answerHTML: answerHTML,
             css: output.css,
             cardOrdinal: card.templateIdx,
             questionAV: q.avTags,
             answerAV: a.avTags
         )
+    }
+
+    // MARK: Type in the answer
+
+    /// `[[type:Field]]`, `[[type:cloze:Text]]`, `[[type:nc:Field]]` (ignore accents).
+    private static let typeMarker = /\[\[type:(.+?)\]\]/
+
+    private static func replaceTypeMarker(in html: String, with replacement: String) -> String {
+        html.replacing(typeMarker, maxReplacements: 1) { _ in replacement }
+            .replacing(typeMarker, with: "")
+    }
+
+    private static let typeAnswerInput = """
+    <center><input type="text" id="typeans" placeholder="Type the answer" autocapitalize="off" \
+    autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" \
+    oninput="window.webkit.messageHandlers.recall.postMessage({type:'typed',text:this.value})" \
+    onkeydown="if(event.key==='Enter'){event.preventDefault();window.webkit.messageHandlers.recall.postMessage({type:'submit'})}"></center>
+    """
+
+    /// Mirrors desktop Anki's reviewer: find the field the marker names and what the
+    /// user is expected to type (for cloze, the text of this card's deletion).
+    private func typeAnswerInfo(in question: String, card: Anki_Cards_Card) -> TypeAnswer? {
+        guard let match = question.firstMatch(of: Self.typeMarker) else { return nil }
+        var name = String(match.output.1)
+        var cloze = false
+        var combining = true
+        if name.hasPrefix("cloze:") {
+            cloze = true
+            name.removeFirst("cloze:".count)
+        }
+        if name.hasPrefix("nc:") {
+            combining = false
+            name.removeFirst("nc:".count)
+        }
+        do {
+            var noteID = Anki_Notes_NoteId()
+            noteID.nid = card.noteID
+            let note = try backend.getNote(noteID)
+            var ntid = Anki_Notetypes_NotetypeId()
+            ntid.ntid = note.notetypeID
+            let names = try backend.getFieldNames(ntid).vals
+            guard let index = names.firstIndex(of: name), note.fields.indices.contains(index) else { return nil }
+            var expected = note.fields[index]
+            if cloze {
+                var req = Anki_CardRendering_ExtractClozeForTypingRequest()
+                req.text = expected
+                req.ordinal = card.templateIdx + 1
+                expected = try backend.extractClozeForTyping(req).val
+            }
+            return TypeAnswer(expected: expected, combining: combining)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Anki's own diff: green where right, red where wrong, grey for what's missing.
+    private func compare(_ info: TypeAnswer) -> String {
+        var req = Anki_CardRendering_CompareAnswerRequest()
+        req.expected = info.expected
+        req.provided = typedAnswer
+        req.combining = info.combining
+        return (try? backend.compareAnswer(req).val) ?? ""
     }
 
     /// Replaces [sound:…] and TTS tags with `[anki:play:q:N]` markers.

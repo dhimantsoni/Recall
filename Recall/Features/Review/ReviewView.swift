@@ -19,6 +19,9 @@ struct ReviewView: View {
     @State private var flood: Rating?
     /// True for the instant before the next card springs in.
     @State private var entering = false
+    /// Y-axis turn while the card flips from question to answer.
+    @State private var flipAngle: Double = 0
+    @State private var isFlipping = false
 
     init(store: AnkiStore) {
         _session = State(initialValue: ReviewSession(store: store))
@@ -137,10 +140,20 @@ struct ReviewView: View {
             cardOrdinal: rendered.cardOrdinal,
             mediaFolder: store.paths.mediaFolder,
             onPlay: { index, questionSide in session.play(tagIndex: index, onQuestion: questionSide) },
-            onTap: { if session.side == .question { session.showAnswer() } },
-            swipeEnabled: session.side == .answer && !isFlyingOff,
-            onDrag: { drag = $0 },
-            onDragEnded: endDrag
+            onTap: flip,
+            // Also on the question side, so a sideways swipe flips the card instead of
+            // falling through to iOS's swipe-back and leaving the review.
+            swipeEnabled: !isFlyingOff && !isFlipping,
+            onDrag: { if session.side == .answer { drag = $0 } },
+            onDragEnded: { translation, velocity in
+                if session.side == .question {
+                    if max(abs(translation.width), abs(translation.height)) > 30 { flip() }
+                } else {
+                    endDrag(translation, velocity)
+                }
+            },
+            onTyped: { session.typedAnswer = $0 },
+            onSubmit: flip
         )
         .background(Color(.systemBackground))
         .modifier(NoTopEdgeEffect())
@@ -151,6 +164,7 @@ struct ReviewView: View {
                         lineWidth: heading == nil ? 0.5 : 1 + 2 * progress(for: drag))
         )
         .overlay { if let heading { stamp(heading) } }
+        .rotation3DEffect(.degrees(flipAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .scaleEffect(entering ? 0.92 : 1)
@@ -183,6 +197,22 @@ struct ReviewView: View {
         .scaleEffect(0.8 + 0.2 * p)
         .opacity(Double(p))
         .allowsHitTesting(false)
+    }
+
+    /// Turns the card over: the question side rotates away edge-on, the answer
+    /// is swapped in while it's invisible, and the card turns back to face you.
+    private func flip() {
+        guard session.side == .question, !isFlipping else { return }
+        isFlipping = true
+        withAnimation(.easeIn(duration: 0.16)) { flipAngle = 90 } completion: {
+            session.showAnswer()
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { flipAngle = -90 }
+            withAnimation(.spring(duration: 0.32, bounce: 0.2)) { flipAngle = 0 } completion: {
+                isFlipping = false
+            }
+        }
     }
 
     private func endDrag(_ translation: CGSize, _ velocity: CGSize) {
@@ -235,7 +265,7 @@ struct ReviewView: View {
     private var footer: some View {
         Group {
             if session.side == .question {
-                Text("Tap the card to see the answer")
+                Text("Tap or swipe the card to see the answer")
             } else {
                 Text("\(Image(systemName: "arrow.left")) Again   \(Image(systemName: "arrow.down")) Hard   \(Image(systemName: "arrow.up")) Easy   Good \(Image(systemName: "arrow.right"))")
             }

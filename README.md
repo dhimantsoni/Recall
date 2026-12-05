@@ -17,8 +17,10 @@ SwiftUI app ──protobuf──▶ RecallBridge.xcframework (C FFI) ──▶ A
 - `Recall/Generated/` holds the generated code (SwiftProtobuf models + `AnkiBackend+Methods.swift`).
   It's committed, so Swift-only changes don't need the Rust toolchain. Regenerate it when you bump Anki.
 
-Scheduling (v3 / FSRS), card rendering, import and sync are all Anki's real code, so they match
-desktop behavior.
+Scheduling (v3 / FSRS), card rendering, search, import and sync are all Anki's real code, so they
+match desktop behavior. Math is typeset by MathJax 3 (the version desktop bundles), shipped in
+`Recall/Resources/MathJax/` and only loaded on cards that contain `\(` or `\[`; rerun
+`scripts/fetch-mathjax.sh` to update it.
 
 ## Setup (once per machine)
 
@@ -45,14 +47,16 @@ Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs 
 - **Sync:** ⋯ → Log In to AnkiWeb, then tap the sync button or pull to refresh. If the two sides
   have diverged, you'll be asked to download from AnkiWeb or upload to it, like desktop.
 - **Import:** ⋯ → Import Deck File (`.apkg`), or "Open in Recall" from Files/AirDrop.
-- **Review:** tap a deck. Tap the card (or Show Answer) to flip, then Again / Hard / Good / Easy.
-  Undo and replay audio are in the top bar.
+- **Review:** tap a deck. Tap or swipe the card to flip it, then swipe to rate: ← Again, ↓ Hard,
+  ↑ Easy, → Good. Cards with `{{type:Field}}` show an answer box; Return flips and shows Anki's
+  diff. Undo and replay audio are in the top bar.
+- **Browse:** the magnifying glass on the deck list searches every card with Anki's search syntax
+  (`deck:French is:due tag:verb`). Swipe a row to suspend; open a card to preview it, change its
+  deck or delete its note.
 
 ## Not done yet
 
-- Type-in-the-answer fields (`{{type:Field}}`): the input box is hidden for now
-- MathJax (`\( … \)`), which shows as raw text
-- Adding/editing notes, the card browser, stats, deck options, filtered/custom study
+- Adding/editing notes, stats, deck options, filtered/custom study
 - Deck-option-driven behavior such as "don't autoplay audio" and the answer-time cap (fixed at 60s)
 - `.colpkg` import (whole-collection replace)
 

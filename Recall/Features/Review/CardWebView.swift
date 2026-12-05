@@ -22,6 +22,9 @@ struct CardWebView: UIViewRepresentable {
     var swipeEnabled = false
     var onDrag: (CGSize) -> Void = { _ in }
     var onDragEnded: (_ translation: CGSize, _ velocity: CGSize) -> Void = { _, _ in }
+    /// Type-in-the-answer: the box's text as it's typed, and Return pressed.
+    var onTyped: (String) -> Void = { _ in }
+    var onSubmit: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -94,6 +97,15 @@ struct CardWebView: UIViewRepresentable {
         .replay-button svg { width: 32px; height: 32px; }
         .replay-button circle { fill: \(dark ? "#3a3a3c" : "#e5e5ea"); }
         .replay-button path { fill: \(dark ? "#fff" : "#111"); }
+        #typeans { font-size: 20px; width: 92%; box-sizing: border-box; padding: 10px 12px; margin: 12px 0;
+               border-radius: 10px; border: 1px solid \(dark ? "#48484a" : "#c7c7cc");
+               background: \(dark ? "#2c2c2e" : "#fff"); color: inherit; font-family: inherit; }
+        code#typeans { display: inline-block; width: auto; font-family: ui-monospace, Menlo, monospace;
+               font-size: 18px; white-space: pre-wrap; }
+        .typeGood { background: \(dark ? "#2e5a2e" : "#afa"); color: \(dark ? "#fff" : "#000"); }
+        .typeBad { background: \(dark ? "#6b2a2a" : "#faa"); color: \(dark ? "#fff" : "#000"); }
+        .typeMissed { background: \(dark ? "#555" : "#ccc"); color: \(dark ? "#fff" : "#000"); }
+        mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; }
         </style>
         <style>\(css)</style>
         <style>
@@ -101,9 +113,10 @@ struct CardWebView: UIViewRepresentable {
            while more specific `.nightMode …` rules in the note type still win. */
         html.night-mode, .nightMode.card { background-color: #1c1c1e; color: #e8e8e8; }
         </style>
+        \(containsMath(body) ? mathJaxTags : "")
         </head>
         <body class="\(bodyClass)">
-        <div id="qa">\(replacePlayMarkers(stripTypeAnswer(body)))</div>
+        <div id="qa">\(replacePlayMarkers(body))</div>
         <script>
         document.addEventListener('click', function (e) {
           if (e.target.closest('a, button, input, textarea, summary, details, video, audio')) return;
@@ -128,10 +141,23 @@ struct CardWebView: UIViewRepresentable {
         }
     }
 
-    /// Type-in-the-answer isn't supported yet; drop the `[[type:…]]` field marker.
-    private static func stripTypeAnswer(_ html: String) -> String {
-        html.replacing(/\[\[type:[^\]]+\]\]/, with: "")
+    /// Only cards with TeX pay for loading MathJax (~2 MB).
+    private static func containsMath(_ html: String) -> Bool {
+        html.contains("\\(") || html.contains("\\[")
     }
+
+    /// Same TeX setup as desktop Anki: `\( … \)` inline, `\[ … \]` display.
+    private static let mathJaxTags = """
+    <script>
+    window.MathJax = {
+      tex: { displayMath: [["\\\\[", "\\\\]"]], processEscapes: false,
+             processEnvironments: false, processRefs: false },
+      svg: { fontCache: "global" },
+      options: { enableMenu: false }
+    };
+    </script>
+    <script src="\(MediaSchemeHandler.scheme)://app/tex-svg-full.js" async></script>
+    """
 
     // MARK: - Coordinator
 
@@ -176,6 +202,10 @@ struct CardWebView: UIViewRepresentable {
                 }
             case "tap":
                 parent?.onTap()
+            case "typed":
+                parent?.onTyped(body["text"] as? String ?? "")
+            case "submit":
+                parent?.onSubmit()
             default:
                 break
             }
@@ -204,6 +234,19 @@ final class MediaSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
+        // recall-media://app/<file> serves bundled scripts (MathJax).
+        if url.host == "app" {
+            guard url.lastPathComponent == "tex-svg-full.js",
+                  let file = Bundle.main.url(forResource: "tex-svg-full", withExtension: "js"),
+                  let data = try? Data(contentsOf: file) else {
+                task.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            task.didReceive(URLResponse(url: url, mimeType: "text/javascript", expectedContentLength: data.count, textEncodingName: "utf-8"))
+            task.didReceive(data)
+            task.didFinish()
+            return
+        }
         let name = url.path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let file = folder.appending(path: name)
         // Refuse anything that escapes the media folder.
