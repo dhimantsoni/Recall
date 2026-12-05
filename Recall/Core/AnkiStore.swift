@@ -17,6 +17,8 @@ final class AnkiStore {
     /// leaving the app, no full-sync prompt (it's asked on the next manual or open sync).
     enum SyncTrigger {
         case manual, appOpened, appClosing
+        /// From Siri/Shortcuts: runs even right after another sync, never prompts.
+        case shortcut
     }
 
     enum SyncPhase: Equatable {
@@ -36,6 +38,8 @@ final class AnkiStore {
     private(set) var mediaStatus: String?
     private(set) var lastSyncMessage: String?
     var errorMessage: String?
+    /// Set by the "Start studying" shortcut; the deck list opens a review for it.
+    var pendingStudyDeck: Int64?
 
     private var isOpen = false
     private var lastSyncAt: Date?
@@ -148,11 +152,23 @@ final class AnkiStore {
         return false
     }
 
-    func sync(trigger: SyncTrigger = .manual) async {
-        guard let creds = credentials, !isSyncing else { return }
+    enum SyncOutcome: Equatable {
+        case synced
+        case notLoggedIn
+        /// Already syncing, or synced moments ago.
+        case skipped
+        /// AnkiWeb and this device diverged; the user has to pick a direction in the app.
+        case needsFullSync
+        case failed
+    }
+
+    @discardableResult
+    func sync(trigger: SyncTrigger = .manual) async -> SyncOutcome {
+        guard let creds = credentials else { return .notLoggedIn }
+        guard !isSyncing else { return .skipped }
         // Coming back to the app moments after a sync doesn't need another one.
-        if trigger == .appOpened, let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < 120 { return }
-        if case .needsFullSyncChoice = syncPhase, trigger != .manual { return }
+        if trigger == .appOpened, let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < 120 { return .skipped }
+        if case .needsFullSyncChoice = syncPhase, trigger != .manual { return .needsFullSync }
         syncPhase = .syncing("Syncing…")
         lastSyncMessage = nil
 
@@ -171,23 +187,25 @@ final class AnkiStore {
             }
 
             switch response.required {
-            case .noChanges, .normalSync:
+            case .noChanges, .normalSync, .UNRECOGNIZED:
                 finishSync()
                 startMediaSync()
-            case .fullSync where trigger == .appClosing:
+                return .synced
+            case .fullSync where trigger == .appClosing || trigger == .shortcut:
                 // Nobody's looking; ask next time the app is opened.
                 syncPhase = .idle
+                return .needsFullSync
             case .fullSync:
                 syncPhase = .needsFullSyncChoice(serverMediaUsn: response.serverMediaUsn)
+                return .needsFullSync
             case .fullDownload:
-                await fullSync(upload: false, serverMediaUsn: response.serverMediaUsn)
+                return await fullSync(upload: false, serverMediaUsn: response.serverMediaUsn) ? .synced : .failed
             case .fullUpload:
-                await fullSync(upload: true, serverMediaUsn: response.serverMediaUsn)
-            case .UNRECOGNIZED:
-                finishSync()
+                return await fullSync(upload: true, serverMediaUsn: response.serverMediaUsn) ? .synced : .failed
             }
         } catch {
             handleSyncError(error, quiet: trigger != .manual)
+            return .failed
         }
     }
 
@@ -211,8 +229,9 @@ final class AnkiStore {
 
     /// Replaces one side entirely. Download overwrites this device; upload
     /// overwrites AnkiWeb (and every other device on their next sync).
-    func fullSync(upload: Bool, serverMediaUsn: Int32) async {
-        guard let creds = credentials else { return }
+    @discardableResult
+    func fullSync(upload: Bool, serverMediaUsn: Int32) async -> Bool {
+        guard let creds = credentials else { return false }
         syncPhase = .syncing(upload ? "Uploading to AnkiWeb…" : "Downloading from AnkiWeb…")
 
         let backend = self.backend
@@ -224,8 +243,10 @@ final class AnkiStore {
             try await Task.detached { try backend.fullUploadOrDownload(req) }.value
             finishSync()
             startMediaSync()
+            return true
         } catch {
             handleSyncError(error)
+            return false
         }
     }
 

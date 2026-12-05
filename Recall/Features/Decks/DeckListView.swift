@@ -14,8 +14,8 @@ struct DeckListView: View {
     @State private var showingImporter = false
     @State private var showingAccount = false
     @State private var expanded: Set<Int64> = []
-    @State private var browsing = false
     @State private var showingHabits = false
+    @State private var addingNote = false
 
     var body: some View {
         NavigationStack {
@@ -40,15 +40,24 @@ struct DeckListView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .noTopEdgeEffect()
             .navigationTitle("Decks")
             .refreshable { await syncOrRefresh() }
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { statusBanner }
             .navigationDestination(item: $reviewing) { _ in
                 ReviewView(store: store)
+                    .toolbar(.hidden, for: .tabBar)
             }
-            .navigationDestination(isPresented: $browsing) {
-                BrowserView(store: store)
+            .sheet(isPresented: $addingNote) {
+                NoteEditorView(store: store, mode: .add)
+            }
+            // "Study French in Recall" from Siri or Shortcuts.
+            .onChange(of: store.pendingStudyDeck, initial: true) { _, deck in
+                guard let deck else { return }
+                store.pendingStudyDeck = nil
+                reviewing = nil
+                open(deck)
             }
             .sheet(isPresented: $showingLogin) { LoginView() }
             .sheet(isPresented: $showingHabits) { HabitSettingsView(habits: store.habits) }
@@ -122,7 +131,7 @@ struct DeckListView: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Browse Cards", systemImage: "magnifyingglass") { browsing = true }
+            Button("Add Note", systemImage: "plus") { addingNote = true }
         }
         ToolbarItem(placement: .topBarTrailing) {
             if store.isSyncing {

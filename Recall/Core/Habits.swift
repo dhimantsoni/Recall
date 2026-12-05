@@ -92,25 +92,28 @@ final class Habits {
 
     /// Re-reads the review log. Called whenever the deck list refreshes.
     func reload(from backend: AnkiBackend, dueToday: Int) {
+        Task { await refresh(from: backend, dueToday: dueToday) }
+    }
+
+    /// Same as reload, but waits for the numbers (used by Siri/Shortcuts).
+    func refresh(from backend: AnkiBackend, dueToday: Int) async {
         self.dueToday = dueToday
-        Task {
-            let loaded = try? await Task.detached {
-                var req = Anki_Stats_GraphsRequest()
-                req.search = "deck:*"
-                req.days = 0 // all history, so long streaks aren't cut off
-                return try backend.graphs(req).reviews.count.mapValues {
-                    Int($0.learn + $0.relearn + $0.young + $0.mature + $0.filtered)
-                }
-            }.value
-            if let loaded {
-                counts = loaded
-                #if DEBUG
-                if defaults.bool(forKey: "fakeHabitHistory") { counts = Self.fakeHistory() }
-                #endif
-                isLoaded = true
+        let loaded = try? await Task.detached {
+            var req = Anki_Stats_GraphsRequest()
+            req.search = "deck:*"
+            req.days = 0 // all history, so long streaks aren't cut off
+            return try backend.graphs(req).reviews.count.mapValues {
+                Int($0.learn + $0.relearn + $0.young + $0.mature + $0.filtered)
             }
-            rescheduleReminders()
+        }.value
+        if let loaded {
+            counts = loaded
+            #if DEBUG
+            if defaults.bool(forKey: "fakeHabitHistory") { counts = Self.fakeHistory() }
+            #endif
+            isLoaded = true
         }
+        rescheduleReminders()
     }
 
     /// Counts an answer right away, without waiting for the next reload.

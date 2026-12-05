@@ -111,6 +111,76 @@ final class ReviewSession {
         }
     }
 
+    // MARK: - Card actions
+
+    var currentCardID: Int64? { current?.card.id }
+    var currentNoteID: Int64? { current?.card.noteID }
+    /// 0 = no flag, 1–7 = red, orange, green, blue, pink, turquoise, purple.
+    var currentFlag: UInt32 { (current?.card.flags ?? 0) & 0b111 }
+
+    func setFlag(_ flag: UInt32) {
+        guard var queued = current else { return }
+        var req = Anki_Cards_SetFlagRequest()
+        req.cardIds = [queued.card.id]
+        req.flag = flag
+        do {
+            _ = try backend.setFlag(req)
+            queued.card.flags = (queued.card.flags & ~0b111) | flag
+            current = queued
+            canUndo = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func buryCurrent() { hideCurrent(mode: .buryUser) }
+    func suspendCurrent() { hideCurrent(mode: .suspend) }
+
+    private func hideCurrent(mode: Anki_Scheduler_BuryOrSuspendCardsRequest.Mode) {
+        guard let card = current?.card else { return }
+        var req = Anki_Scheduler_BuryOrSuspendCardsRequest()
+        req.cardIds = [card.id]
+        req.mode = mode
+        do {
+            _ = try backend.buryOrSuspendCards(req)
+            canUndo = true
+            loadNext()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteCurrentNote() {
+        guard let noteID = currentNoteID else { return }
+        var req = Anki_Notes_RemoveNotesRequest()
+        req.noteIds = [noteID]
+        do {
+            _ = try backend.removeNotes(req)
+            canUndo = true
+            loadNext()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Re-renders the card on screen after its note was edited, keeping the side shown.
+    func reloadCurrent() {
+        guard let queued = current else { return }
+        let wasAnswer = side == .answer
+        do {
+            var id = Anki_Cards_CardId()
+            id.cid = queued.card.id
+            let fresh = try backend.getCard(id)
+            var updated = try render(fresh)
+            if wasAnswer, let typeAnswer {
+                updated.answerHTML = Self.replaceTypeMarker(in: updated.answerHTML, with: compare(typeAnswer))
+            }
+            rendered = updated
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func replayAudio() {
         playAudio(for: side)
     }

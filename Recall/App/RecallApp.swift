@@ -10,17 +10,21 @@ import UniformTypeIdentifiers
 
 @main
 struct RecallApp: App {
-    @State private var launch: Result<AnkiStore, Error> = Result { try AnkiStore() }
+    /// Shared with Siri/Shortcuts, so the collection is only opened once.
+    private let launch = AppModel.launch
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             switch launch {
             case .success(let store):
-                DeckListView()
+                RootView()
                     .environment(store)
                     // Auto-sync like desktop Anki: when the app opens and when you leave it.
-                    .task { await store.sync(trigger: .appOpened) }
+                    .task {
+                        RecallShortcuts.updateAppShortcutParameters()
+                        await store.sync(trigger: .appOpened)
+                    }
                     .onChange(of: scenePhase) { _, phase in
                         switch phase {
                         case .active:
@@ -28,6 +32,8 @@ struct RecallApp: App {
                             Task { await store.sync(trigger: .appOpened) }
                         case .background:
                             store.syncBeforeSuspend()
+                            // Deck names may have changed; Siri phrases use them.
+                            RecallShortcuts.updateAppShortcutParameters()
                         default:
                             break
                         }

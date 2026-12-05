@@ -40,6 +40,7 @@ struct HabitSettingsView: View {
                     Text("Skipped on days you've already studied.")
                 }
             }
+            .noTopEdgeEffect()
             .navigationTitle("Study Habits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -57,7 +57,8 @@ struct BrowserView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Browse")
+        .noTopEdgeEffect()
+        .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "deck:French is:due tag:verb")
@@ -123,16 +124,7 @@ private struct BrowserRowView: View {
     }
 
     static func flagColor(_ flag: UInt32) -> Color? {
-        switch flag {
-        case 1: .red
-        case 2: .orange
-        case 3: .green
-        case 4: .blue
-        case 5: .pink
-        case 6: .teal
-        case 7: .purple
-        default: nil
-        }
+        CardFlag.color(flag)
     }
 }
 
@@ -148,6 +140,8 @@ private struct CardPreviewView: View {
                                  answer: Anki_CardRendering_ExtractAvTagsResponse,
                                  css: String, ordinal: UInt32)?
     @State private var confirmingDelete = false
+    @State private var editingNote = false
+    @State private var showingCardInfo = false
     @State private var audio = AudioPlayer()
 
     var body: some View {
@@ -192,6 +186,7 @@ private struct CardPreviewView: View {
                 .padding(.bottom, 8)
             }
         }
+        .noTopEdgeEffect()
         .navigationTitle("Card")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { actions }
@@ -203,22 +198,41 @@ private struct CardPreviewView: View {
         } message: {
             Text("Every card made from this note is deleted. This can’t be undone here.")
         }
+        .sheet(isPresented: $editingNote) {
+            if let noteID = model.rows[cardID]?.noteID {
+                NoteEditorView(store: store, mode: .edit(noteID: noteID)) {
+                    model.reloadRow(cardID)
+                    loadPreview()
+                }
+            }
+        }
+        .sheet(isPresented: $showingCardInfo) {
+            CardInfoView(store: store, cardID: cardID)
+        }
         .onAppear {
             audio.mediaFolder = store.paths.mediaFolder
             model.loadRow(cardID)
-            do {
-                preview = try model.preview(cardID)
-            } catch {
-                model.errorMessage = error.localizedDescription
-            }
+            loadPreview()
         }
         .onDisappear { audio.stop() }
+    }
+
+    private func loadPreview() {
+        do {
+            preview = try model.preview(cardID)
+        } catch {
+            model.errorMessage = error.localizedDescription
+        }
     }
 
     @ToolbarContentBuilder
     private var actions: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Button("Edit Note", systemImage: "pencil") { editingNote = true }
+                CardFlag.Menu(current: model.rows[cardID]?.flag ?? 0) { model.setFlag(cardID, $0) }
+                Button("Card Info", systemImage: "info.circle") { showingCardInfo = true }
+                Divider()
                 let suspended = model.rows[cardID]?.isSuspended == true
                 Button(suspended ? "Unsuspend" : "Suspend",
                        systemImage: suspended ? "play.circle" : "pause.circle") {
