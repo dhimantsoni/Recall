@@ -50,18 +50,27 @@ Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs 
 - **Import:** ⋯ → Import Deck File (`.apkg`), or "Open in Recall" from Files/AirDrop.
 - **Review:** tap a deck. Tap or swipe the card to flip it, then swipe to rate: ← Again, ↓ Hard,
   ↑ Easy, → Good. Cards with `{{type:Field}}` show an answer box; Return flips and shows Anki's
-  diff. Undo and replay audio are in the top bar.
+  diff. Undo and replay audio are in the top bar; ⋯ has Edit Note, Flag, Card Info, Bury, Suspend
+  and Delete Note.
+- **Add notes:** the + on the deck list. Pick the note type and deck; on Cloze types, select text
+  and tap [...] above the keyboard to hide it. Anki checks each note (empty first field, missing
+  cloze, duplicates) before adding, and the editor stays open for the next one.
 - **Habits:** the card below your decks shows your streak, today's progress toward a
   daily goal, and a year of reviews as a heatmap (tap a day for its count). Tap it to set the goal
   and a daily reminder, which is skipped on days you've already studied. It's built from Anki's
   review log, so reviews from other devices count once synced.
-- **Browse:** the magnifying glass on the deck list searches every card with Anki's search syntax
-  (`deck:French is:due tag:verb`). Each row shows when the card is next due. Swipe a row to suspend; open a card to preview it, change its
-  deck or delete its note.
+- **Search:** the Search tab searches every card with Anki's search syntax
+  (`deck:French is:due tag:verb`). Each row shows when the card is next due. Swipe a row to suspend;
+  open a card to preview it, edit its note, flag it, see its info, change its deck or delete its note.
+- **Stats:** the Stats tab shows today's numbers, the due forecast, reviews, card counts, true
+  retention and answer buttons over 1 month, 3 months or 1 year, for all decks or one.
+- **Siri & Shortcuts:** "How many cards are due in Recall", "Study French in Recall",
+  "Add a card to Recall", "What's my Recall streak", "Sync Recall". The same actions are in the
+  Shortcuts app for automations.
 
 ## Not done yet
 
-- Adding/editing notes, stats, deck options, filtered/custom study
+- Deck options, filtered/custom study, rich-text (bold/images) editing
 - Deck-option-driven behavior such as "don't autoplay audio" and the answer-time cap (fixed at 60s)
 - `.colpkg` import (whole-collection replace)
 

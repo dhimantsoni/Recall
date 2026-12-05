@@ -37,6 +37,7 @@ struct LoginView: View {
                     }
                 }
             }
+            .noTopEdgeEffect()
             .navigationTitle("AnkiWeb")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

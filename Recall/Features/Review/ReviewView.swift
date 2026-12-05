@@ -23,6 +23,9 @@ struct ReviewView: View {
     @State private var flipAngle: Double = 0
     @State private var isFlipping = false
     @State private var showingGoalBanner = false
+    @State private var editingNote = false
+    @State private var showingCardInfo = false
+    @State private var confirmingDelete = false
 
     init(store: AnkiStore) {
         _session = State(initialValue: ReviewSession(store: store))
@@ -54,7 +57,23 @@ struct ReviewView: View {
                     .disabled(session.rendered == nil)
                 Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                     .disabled(!session.canUndo)
+                cardMenu
             }
+        }
+        .sheet(isPresented: $editingNote) {
+            if let noteID = session.currentNoteID {
+                NoteEditorView(store: store, mode: .edit(noteID: noteID)) { session.reloadCurrent() }
+            }
+        }
+        .sheet(isPresented: $showingCardInfo) {
+            if let cardID = session.currentCardID {
+                CardInfoView(store: store, cardID: cardID)
+            }
+        }
+        .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Note", role: .destructive) { session.deleteCurrentNote() }
+        } message: {
+            Text("Every card made from this note is deleted. Undo brings it back.")
         }
         .overlay(alignment: .top) { goalBanner }
         .sensoryFeedback(.success, trigger: showingGoalBanner) { _, new in new }
@@ -168,7 +187,7 @@ struct ReviewView: View {
             onSubmit: flip
         )
         .background(Color(.systemBackground))
-        .modifier(NoTopEdgeEffect())
+        .noTopEdgeEffect()
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -176,6 +195,15 @@ struct ReviewView: View {
                         lineWidth: heading == nil ? 0.5 : 1 + 2 * progress(for: drag))
         )
         .overlay { if let heading { stamp(heading) } }
+        .overlay(alignment: .topTrailing) {
+            if let color = CardFlag.color(session.currentFlag) {
+                Image(systemName: "flag.fill")
+                    .font(.footnote)
+                    .foregroundStyle(color)
+                    .padding(14)
+                    .accessibilityLabel("Flagged")
+            }
+        }
         .rotation3DEffect(.degrees(flipAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -272,6 +300,23 @@ struct ReviewView: View {
         }
     }
 
+    // MARK: - Card actions
+
+    private var cardMenu: some View {
+        Menu {
+            Button("Edit Note", systemImage: "pencil") { editingNote = true }
+            CardFlag.Menu(current: session.currentFlag) { session.setFlag($0) }
+            Button("Card Info", systemImage: "info.circle") { showingCardInfo = true }
+            Divider()
+            Button("Bury Card", systemImage: "eye.slash") { session.buryCurrent() }
+            Button("Suspend Card", systemImage: "pause.circle") { session.suspendCurrent() }
+            Button("Delete Note", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .disabled(session.current == nil)
+    }
+
     // MARK: - Daily goal
 
     @ViewBuilder
@@ -326,18 +371,6 @@ struct ReviewView: View {
             .foregroundStyle(color)
             .fontWeight(active ? .bold : .regular)
             .underline(active)
-    }
-}
-
-/// The card's web view is a scroll view, so iOS 26 paints a scroll-edge effect
-/// under the nav bar whenever the card slides beneath it. Turn that off.
-private struct NoTopEdgeEffect: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            content
-        }
     }
 }
 

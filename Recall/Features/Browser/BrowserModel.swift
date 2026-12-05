@@ -84,6 +84,21 @@ final class BrowserModel {
         reload(id)
     }
 
+    func setFlag(_ id: Int64, _ flag: UInt32) {
+        run {
+            var req = Anki_Cards_SetFlagRequest()
+            req.cardIds = [id]
+            req.flag = flag
+            _ = try backend.setFlag(req)
+        }
+        reload(id)
+    }
+
+    /// After the note was edited elsewhere.
+    func reloadRow(_ id: Int64) {
+        reload(id)
+    }
+
     func move(_ id: Int64, toDeck deckID: Int64) {
         run {
             var req = Anki_Cards_SetDeckRequest()
