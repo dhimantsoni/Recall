@@ -32,6 +32,8 @@ final class BrowserModel {
     private(set) var rows: [Int64: Row] = [:]
     private(set) var decks: [Anki_Decks_DeckNameId] = []
     private(set) var searchError: String?
+    /// Anki's day boundaries, for turning "due on day N" into a date.
+    private var timing: Anki_Scheduler_SchedTimingTodayResponse?
     var errorMessage: String?
 
     init(store: AnkiStore) {
@@ -49,6 +51,7 @@ final class BrowserModel {
             ids = try backend.searchCards(req).ids
             rows = [:]
             searchError = nil
+            timing = try? backend.schedTimingToday()
             loadDecks()
         } catch {
             ids = []
@@ -164,7 +167,7 @@ final class BrowserModel {
             question: textLine(out.questionNodes.map(\.text).joined()),
             answer: textLine(answer),
             deckName: decks.first { $0.id == card.deckID }?.name ?? "",
-            status: Self.status(of: card),
+            status: status(of: card),
             isSuspended: card.queue == -1,
             flag: card.flags & 0b111,
             noteID: card.noteID,
@@ -180,14 +183,36 @@ final class BrowserModel {
         return (try? backend.htmlToTextLine(req).val) ?? ""
     }
 
-    private static func status(of card: Anki_Cards_Card) -> String {
+    private func status(of card: Anki_Cards_Card) -> String {
+        // Cards in a filtered deck keep their real due date in originalDue.
+        let due = card.originalDeckID != 0 && card.originalDue != 0 ? card.originalDue : card.due
         switch card.queue {
         case -1: return "Suspended"
         case -2, -3: return "Buried"
-        case 0: return "New"
-        case 1, 3: return "Learning"
-        default: return "Every \(interval(card.interval))"
+        case 0: return "New #\(due)"
+        case 1: // intraday learning: due is a Unix timestamp
+            let date = Date(timeIntervalSince1970: TimeInterval(due))
+            return "Learning · due " + date.formatted(date: .omitted, time: .shortened)
+        case 2, 3: // review / interday learning: due is a day number
+            let when = dueDescription(day: Int64(due))
+            return card.queue == 3 ? "Learning · \(when)" : "\(when) · every \(Self.interval(card.interval))"
+        default:
+            return "Every \(Self.interval(card.interval))"
         }
+    }
+
+    /// "Due today", "Due tomorrow", "Due Dec 12", "Overdue 3d".
+    private func dueDescription(day: Int64) -> String {
+        guard let timing else { return "Due day \(day)" }
+        let offset = day - Int64(timing.daysElapsed)
+        if offset < 0 { return "Overdue \(-offset)d" }
+        if offset == 0 { return "Due today" }
+        if offset == 1 { return "Due tomorrow" }
+        // nextDayAt is when "tomorrow" starts; day N starts (offset - 1) days after it.
+        let start = Date(timeIntervalSince1970: TimeInterval(timing.nextDayAt + (offset - 1) * 86_400))
+        let sameYear = Calendar.current.isDate(start, equalTo: .now, toGranularity: .year)
+        return "Due " + start.formatted(sameYear ? .dateTime.month(.abbreviated).day()
+                                                 : .dateTime.month(.abbreviated).day().year())
     }
 
     private static func interval(_ days: UInt32) -> String {

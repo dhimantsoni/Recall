@@ -65,11 +65,23 @@ struct CardWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.parent = self
-        let page = Self.page(body: html, css: css, ordinal: cardOrdinal, dark: colorScheme == .dark)
-        guard page != context.coordinator.lastPage else { return }
-        context.coordinator.lastPage = page
-        web.loadHTMLString(page, baseURL: URL(string: "\(MediaSchemeHandler.scheme)://media/"))
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        let dark = colorScheme == .dark
+        let content = Coordinator.Content(
+            html: Self.replacePlayMarkers(html),
+            css: css,
+            bodyClass: "card card\(cardOrdinal + 1)" + (dark ? " nightMode night_mode" : "")
+        )
+        // The shell page is loaded once per appearance mode; cards are swapped in with JS,
+        // so MathJax and the page stay warm between sides and cards.
+        if coordinator.shellDark != dark {
+            coordinator.shellDark = dark
+            coordinator.shellReady = false
+            coordinator.shown = nil
+            web.loadHTMLString(Self.shell(dark: dark), baseURL: URL(string: "\(MediaSchemeHandler.scheme)://media/"))
+        }
+        coordinator.show(content)
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
@@ -78,9 +90,9 @@ struct CardWebView: UIViewRepresentable {
 
     // MARK: - HTML
 
-    static func page(body: String, css: String, ordinal: UInt32, dark: Bool) -> String {
-        let bodyClass = "card card\(ordinal + 1)" + (dark ? " nightMode night_mode" : "")
-        return """
+    /// A page with Recall's base styles and an empty `#qa`; `recallSet` fills it in.
+    static func shell(dark: Bool) -> String {
+        """
         <!doctype html>
         <html class="\(dark ? "night-mode" : "")">
         <head>
@@ -107,23 +119,56 @@ struct CardWebView: UIViewRepresentable {
         .typeMissed { background: \(dark ? "#555" : "#ccc"); color: \(dark ? "#fff" : "#000"); }
         mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; }
         </style>
-        <style>\(css)</style>
+        <style id="notecss"></style>
         <style>
         /* Like desktop Anki: night mode beats the stock `.card { background: white; color: black }`,
            while more specific `.nightMode …` rules in the note type still win. */
         html.night-mode, .nightMode.card { background-color: #1c1c1e; color: #e8e8e8; }
         </style>
-        \(containsMath(body) ? mathJaxTags : "")
-        </head>
-        <body class="\(bodyClass)">
-        <div id="qa">\(replacePlayMarkers(body))</div>
         <script>
+        // Same TeX setup as desktop Anki: `\\( … \\)` inline, `\\[ … \\]` display.
+        window.MathJax = {
+          tex: { displayMath: [["\\\\[", "\\\\]"]], processEscapes: false,
+                 processEnvironments: false, processRefs: false },
+          svg: { fontCache: "global" },
+          options: { enableMenu: false },
+          startup: { typeset: true }
+        };
+        function loadMathJax() {
+          if (window.__mathJaxRequested) return;
+          window.__mathJaxRequested = true;
+          var s = document.createElement('script');
+          s.src = '\(MediaSchemeHandler.scheme)://app/tex-svg-full.js';
+          s.async = true;
+          document.head.appendChild(s);
+        }
+        function recallSet(html, css, bodyClass) {
+          document.getElementById('notecss').textContent = css;
+          document.body.className = bodyClass;
+          var qa = document.getElementById('qa');
+          qa.innerHTML = html;
+          // innerHTML doesn't run <script>s; re-create them like desktop Anki does.
+          qa.querySelectorAll('script').forEach(function (old) {
+            var s = document.createElement('script');
+            for (var i = 0; i < old.attributes.length; i++) s.setAttribute(old.attributes[i].name, old.attributes[i].value);
+            s.textContent = old.textContent;
+            old.replaceWith(s);
+          });
+          window.scrollTo(0, 0);
+          if (window.MathJax && MathJax.typesetPromise) {
+            if (MathJax.typesetClear) MathJax.typesetClear([qa]);
+            MathJax.typesetPromise([qa]).catch(function () {});
+          }
+          // Start MathJax after the first card is on screen, so it never delays it.
+          setTimeout(loadMathJax, 0);
+        }
         document.addEventListener('click', function (e) {
           if (e.target.closest('a, button, input, textarea, summary, details, video, audio')) return;
           window.webkit.messageHandlers.recall.postMessage({ type: 'tap' });
         });
         </script>
-        </body>
+        </head>
+        <body class="card"><div id="qa"></div></body>
         </html>
         """
     }
@@ -141,30 +186,42 @@ struct CardWebView: UIViewRepresentable {
         }
     }
 
-    /// Only cards with TeX pay for loading MathJax (~2 MB).
-    private static func containsMath(_ html: String) -> Bool {
-        html.contains("\\(") || html.contains("\\[")
-    }
-
-    /// Same TeX setup as desktop Anki: `\( … \)` inline, `\[ … \]` display.
-    private static let mathJaxTags = """
-    <script>
-    window.MathJax = {
-      tex: { displayMath: [["\\\\[", "\\\\]"]], processEscapes: false,
-             processEnvironments: false, processRefs: false },
-      svg: { fontCache: "global" },
-      options: { enableMenu: false }
-    };
-    </script>
-    <script src="\(MediaSchemeHandler.scheme)://app/tex-svg-full.js" async></script>
-    """
-
     // MARK: - Coordinator
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIGestureRecognizerDelegate {
+        struct Content: Equatable {
+            var html: String
+            var css: String
+            var bodyClass: String
+        }
+
         var parent: CardWebView?
-        var lastPage: String?
         weak var webView: WKWebView?
+        var shellDark: Bool?
+        var shellReady = false
+        /// What's on screen, and what to show once the shell finishes loading.
+        var shown: Content?
+        private var pending: Content?
+
+        func show(_ content: Content) {
+            guard content != shown else { return }
+            guard shellReady, let webView else {
+                pending = content
+                return
+            }
+            shown = content
+            pending = nil
+            webView.callAsyncJavaScript(
+                "recallSet(html, css, bodyClass)",
+                arguments: ["html": content.html, "css": content.css, "bodyClass": content.bodyClass],
+                in: nil, in: .page, completionHandler: nil
+            )
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            shellReady = true
+            if let pending { show(pending) }
+        }
 
         @objc func handlePan(_ pan: UIPanGestureRecognizer) {
             let t = pan.translation(in: pan.view)

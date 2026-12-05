@@ -7,11 +7,18 @@
 
 import Foundation
 import Observation
+import UIKit
 
 /// App-wide state: the open collection, deck tree, and AnkiWeb sync.
 @Observable
 @MainActor
 final class AnkiStore {
+    /// What started a sync. Automatic ones stay quiet: no alerts, and when
+    /// leaving the app, no full-sync prompt (it's asked on the next manual or open sync).
+    enum SyncTrigger {
+        case manual, appOpened, appClosing
+    }
+
     enum SyncPhase: Equatable {
         case idle
         case syncing(String)
@@ -30,6 +37,7 @@ final class AnkiStore {
     var errorMessage: String?
 
     private var isOpen = false
+    private var lastSyncAt: Date?
 
     init(paths: CollectionPaths = .default) throws {
         self.paths = paths
@@ -136,8 +144,11 @@ final class AnkiStore {
         return false
     }
 
-    func sync() async {
+    func sync(trigger: SyncTrigger = .manual) async {
         guard let creds = credentials, !isSyncing else { return }
+        // Coming back to the app moments after a sync doesn't need another one.
+        if trigger == .appOpened, let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < 120 { return }
+        if case .needsFullSyncChoice = syncPhase, trigger != .manual { return }
         syncPhase = .syncing("Syncing…")
         lastSyncMessage = nil
 
@@ -159,6 +170,9 @@ final class AnkiStore {
             case .noChanges, .normalSync:
                 finishSync()
                 startMediaSync()
+            case .fullSync where trigger == .appClosing:
+                // Nobody's looking; ask next time the app is opened.
+                syncPhase = .idle
             case .fullSync:
                 syncPhase = .needsFullSyncChoice(serverMediaUsn: response.serverMediaUsn)
             case .fullDownload:
@@ -169,7 +183,25 @@ final class AnkiStore {
                 finishSync()
             }
         } catch {
-            handleSyncError(error)
+            handleSyncError(error, quiet: trigger != .manual)
+        }
+    }
+
+    /// Syncs as the app goes to the background, asking iOS for time to finish.
+    func syncBeforeSuspend() {
+        guard credentials != nil, !isSyncing else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "AnkiWeb sync") { [weak self] in
+            self?.abortSync()
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        Task {
+            await sync(trigger: .appClosing)
+            if task != .invalid {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
         }
     }
 
@@ -203,10 +235,11 @@ final class AnkiStore {
 
     private func finishSync() {
         syncPhase = .idle
+        lastSyncAt = Date()
         refreshDecks()
     }
 
-    private func handleSyncError(_ error: Error) {
+    private func handleSyncError(_ error: Error, quiet: Bool = false) {
         syncPhase = .idle
         if let ankiError = error as? AnkiError {
             if ankiError.isInterrupted { return }
@@ -216,7 +249,12 @@ final class AnkiStore {
                 return
             }
         }
-        errorMessage = error.localizedDescription
+        if quiet {
+            // Offline or AnkiWeb hiccup during an automatic sync: note it, don't interrupt.
+            lastSyncMessage = "Couldn't sync. Will try again later."
+        } else {
+            errorMessage = error.localizedDescription
+        }
         refreshDecks()
     }
 
