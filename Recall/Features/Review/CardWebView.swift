@@ -43,6 +43,13 @@ struct CardWebView: UIViewRepresentable {
         web.scrollView.bounces = false
         web.scrollView.alwaysBounceVertical = false
         web.scrollView.alwaysBounceHorizontal = false
+        // The card slides under the nav bar while swiping; don't inset the content
+        // for it or paint the dark scroll-edge band there.
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            web.scrollView.topEdgeEffect.isHidden = true
+            web.scrollView.bottomEdgeEffect.isHidden = true
+        }
 
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         pan.delegate = context.coordinator
