@@ -21,11 +21,6 @@ struct DeckListView: View {
         NavigationStack {
             List {
                 if let tree = store.deckTree, !Self.isEmpty(tree) {
-                    if store.habits.isLoaded {
-                        Section {
-                            HabitsSummary(habits: store.habits) { showingHabits = true }
-                        }
-                    }
                     Section {
                         ForEach(tree.children, id: \.deckID) { node in
                             DeckRow(node: node, expanded: $expanded) { open($0) }
@@ -33,6 +28,11 @@ struct DeckListView: View {
                     } footer: {
                         if let today = store.studiedToday {
                             Text(today)
+                        }
+                    }
+                    if store.habits.isLoaded {
+                        Section {
+                            HabitsSummary(habits: store.habits) { showingHabits = true }
                         }
                     }
                 } else {

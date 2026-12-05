@@ -51,7 +51,7 @@ Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs 
 - **Review:** tap a deck. Tap or swipe the card to flip it, then swipe to rate: ← Again, ↓ Hard,
   ↑ Easy, → Good. Cards with `{{type:Field}}` show an answer box; Return flips and shows Anki's
   diff. Undo and replay audio are in the top bar.
-- **Habits:** the card at the top of the deck list shows your streak, today's progress toward a
+- **Habits:** the card below your decks shows your streak, today's progress toward a
   daily goal, and a year of reviews as a heatmap (tap a day for its count). Tap it to set the goal
   and a daily reminder, which is skipped on days you've already studied. It's built from Anki's
   review log, so reviews from other devices count once synced.
