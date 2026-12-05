@@ -15,11 +15,17 @@ struct DeckListView: View {
     @State private var showingAccount = false
     @State private var expanded: Set<Int64> = []
     @State private var browsing = false
+    @State private var showingHabits = false
 
     var body: some View {
         NavigationStack {
             List {
                 if let tree = store.deckTree, !Self.isEmpty(tree) {
+                    if store.habits.isLoaded {
+                        Section {
+                            HabitsSummary(habits: store.habits) { showingHabits = true }
+                        }
+                    }
                     Section {
                         ForEach(tree.children, id: \.deckID) { node in
                             DeckRow(node: node, expanded: $expanded) { open($0) }
@@ -45,6 +51,7 @@ struct DeckListView: View {
                 BrowserView(store: store)
             }
             .sheet(isPresented: $showingLogin) { LoginView() }
+            .sheet(isPresented: $showingHabits) { HabitSettingsView(habits: store.habits) }
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.ankiPackage],
