@@ -28,6 +28,10 @@ struct RecallApp: App {
                         for path in UserDefaults.standard.string(forKey: "importOnLaunch")?.split(separator: ",") ?? [] {
                             await store.importPackage(at: URL(filePath: String(path)))
                         }
+                        // -seedSamples YES adds math, type-in and cloze notes to Default.
+                        if UserDefaults.standard.bool(forKey: "seedSamples") {
+                            DebugSamples.add(to: store)
+                        }
                     }
                     #endif
             case .failure(let error):

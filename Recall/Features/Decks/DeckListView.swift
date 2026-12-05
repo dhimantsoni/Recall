@@ -14,6 +14,7 @@ struct DeckListView: View {
     @State private var showingImporter = false
     @State private var showingAccount = false
     @State private var expanded: Set<Int64> = []
+    @State private var browsing = false
 
     var body: some View {
         NavigationStack {
@@ -39,6 +40,9 @@ struct DeckListView: View {
             .safeAreaInset(edge: .bottom) { statusBanner }
             .navigationDestination(item: $reviewing) { _ in
                 ReviewView(store: store)
+            }
+            .navigationDestination(isPresented: $browsing) {
+                BrowserView(store: store)
             }
             .sheet(isPresented: $showingLogin) { LoginView() }
             .fileImporter(
@@ -109,6 +113,9 @@ struct DeckListView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Browse Cards", systemImage: "magnifyingglass") { browsing = true }
         }
         ToolbarItem(placement: .topBarTrailing) {
             if store.isSyncing {
