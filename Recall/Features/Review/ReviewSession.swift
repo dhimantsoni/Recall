@@ -92,6 +92,7 @@ final class ReviewSession {
 
         do {
             _ = try backend.answerCard(answer)
+            store.habits.recordReview()
             canUndo = true
             loadNext()
         } catch {
@@ -102,6 +103,7 @@ final class ReviewSession {
     func undo() {
         do {
             _ = try backend.undo()
+            store.habits.undoReview()
             loadNext()
             canUndo = (try? backend.getUndoStatus().undo.isEmpty == false) ?? false
         } catch {

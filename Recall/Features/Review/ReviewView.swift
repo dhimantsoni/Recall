@@ -22,6 +22,7 @@ struct ReviewView: View {
     /// Y-axis turn while the card flips from question to answer.
     @State private var flipAngle: Double = 0
     @State private var isFlipping = false
+    @State private var showingGoalBanner = false
 
     init(store: AnkiStore) {
         _session = State(initialValue: ReviewSession(store: store))
@@ -53,6 +54,17 @@ struct ReviewView: View {
                     .disabled(session.rendered == nil)
                 Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                     .disabled(!session.canUndo)
+            }
+        }
+        .overlay(alignment: .top) { goalBanner }
+        .sensoryFeedback(.success, trigger: showingGoalBanner) { _, new in new }
+        .onChange(of: store.habits.goalJustReached) { _, reached in
+            guard reached else { return }
+            store.habits.goalJustReached = false
+            withAnimation(.spring(duration: 0.5, bounce: 0.35)) { showingGoalBanner = true }
+            Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                withAnimation(.easeOut(duration: 0.3)) { showingGoalBanner = false }
             }
         }
         .onAppear { session.start() }
@@ -257,6 +269,27 @@ struct ReviewView: View {
             } completion: {
                 isFlyingOff = false
             }
+        }
+    }
+
+    // MARK: - Daily goal
+
+    @ViewBuilder
+    private var goalBanner: some View {
+        if showingGoalBanner {
+            Label {
+                Text("Daily goal reached · \(store.habits.today) cards")
+            } icon: {
+                Image(systemName: "flame.fill").foregroundStyle(.orange)
+            }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.green.opacity(0.6), lineWidth: 1))
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
         }
     }
 

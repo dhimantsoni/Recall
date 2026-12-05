@@ -28,6 +28,7 @@ final class AnkiStore {
 
     let backend: AnkiBackend
     let paths: CollectionPaths
+    let habits = Habits()
 
     private(set) var deckTree: Anki_Decks_DeckTreeNode?
     private(set) var credentials: SyncCredentials?
@@ -63,7 +64,10 @@ final class AnkiStore {
         do {
             var req = Anki_Decks_DeckTreeRequest()
             req.now = Int64(Date().timeIntervalSince1970)
-            deckTree = try backend.deckTree(req)
+            let tree = try backend.deckTree(req)
+            deckTree = tree
+            let due = tree.children.reduce(0) { $0 + Int($1.newCount + $1.learnCount + $1.reviewCount) }
+            habits.reload(from: backend, dueToday: due)
         } catch {
             errorMessage = error.localizedDescription
         }
