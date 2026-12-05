@@ -45,13 +45,14 @@ Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs 
 ## Using it
 
 - **Sync:** ⋯ → Log In to AnkiWeb, then tap the sync button or pull to refresh. If the two sides
-  have diverged, you'll be asked to download from AnkiWeb or upload to it, like desktop.
+  have diverged, you'll be asked to download from AnkiWeb or upload to it, like desktop. Once
+  logged in, it also syncs on its own when you open the app and when you leave it.
 - **Import:** ⋯ → Import Deck File (`.apkg`), or "Open in Recall" from Files/AirDrop.
 - **Review:** tap a deck. Tap or swipe the card to flip it, then swipe to rate: ← Again, ↓ Hard,
   ↑ Easy, → Good. Cards with `{{type:Field}}` show an answer box; Return flips and shows Anki's
   diff. Undo and replay audio are in the top bar.
 - **Browse:** the magnifying glass on the deck list searches every card with Anki's search syntax
-  (`deck:French is:due tag:verb`). Swipe a row to suspend; open a card to preview it, change its
+  (`deck:French is:due tag:verb`). Each row shows when the card is next due. Swipe a row to suspend; open a card to preview it, change its
   deck or delete its note.
 
 ## Not done yet

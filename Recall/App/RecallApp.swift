@@ -19,8 +19,18 @@ struct RecallApp: App {
             case .success(let store):
                 DeckListView()
                     .environment(store)
+                    // Auto-sync like desktop Anki: when the app opens and when you leave it.
+                    .task { await store.sync(trigger: .appOpened) }
                     .onChange(of: scenePhase) { _, phase in
-                        if phase == .active { store.refreshDecks() }
+                        switch phase {
+                        case .active:
+                            store.refreshDecks()
+                            Task { await store.sync(trigger: .appOpened) }
+                        case .background:
+                            store.syncBeforeSuspend()
+                        default:
+                            break
+                        }
                     }
                     #if DEBUG
                     .task {
