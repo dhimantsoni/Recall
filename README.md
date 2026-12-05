@@ -4,6 +4,8 @@ A personal iOS client for [Anki](https://apps.ankiweb.net) flashcards, built on 
 (the same engine desktop Anki and AnkiDroid use). Syncs with AnkiWeb, so reviews done here show up
 on desktop and vice versa.
 
+<p><img src="docs/screenshots/1-decks.png" width="160" alt="Deck list with streak"> <img src="docs/screenshots/2-review.png" width="160" alt="Reviewing a card"> <img src="docs/screenshots/3-stats.png" width="160" alt="Statistics"> <img src="docs/screenshots/4-search.png" width="160" alt="Search"> <img src="docs/screenshots/5-add-note.png" width="160" alt="Adding a note"></p>
+
 ## How it works
 
 ```
@@ -53,6 +55,11 @@ Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs 
 To publish a new version: bump Version in Xcode, run `scripts/release.sh "what changed"` (builds the
 IPA, creates the GitHub release and adds the version to `source.json`), then merge the
 `source.json` change to main.
+
+Screenshots for AltStore and this README live in `docs/screenshots/`. To retake them: run a Debug
+build in the simulator with the launch arguments `-seedDemo YES -fakeHabitHistory YES` on a fresh
+install, quit it, run `scripts/demo-history.py` on its `collection.anki2` for a few months of review
+history, then relaunch and capture with `xcrun simctl io booted screenshot`.
 
 ## Using it
 

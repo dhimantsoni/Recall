@@ -48,6 +48,10 @@ struct RecallApp: App {
                         if UserDefaults.standard.bool(forKey: "seedSamples") {
                             DebugSamples.add(to: store)
                         }
+                        // -seedDemo YES adds the decks used for screenshots.
+                        if UserDefaults.standard.bool(forKey: "seedDemo") {
+                            DebugSamples.addDemo(to: store)
+                        }
                     }
                     #endif
             case .failure(let error):
