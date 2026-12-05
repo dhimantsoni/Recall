@@ -2,16 +2,20 @@
   "name": "Recall",
   "identifier": "com.dhimantsoni.recall.source",
   "subtitle": "An iOS Anki client built on Anki's own Rust core.",
+  "description": "Recall is a free, open-source Anki client for iPhone, built on the same Rust core as Anki desktop. It opens your AnkiWeb collection as-is: same scheduling, same cards, same stats. Source code: github.com/dhimantsoni/Recall",
   "website": "https://github.com/dhimantsoni/Recall",
   "iconURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/Recall/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "tintColor": "#30B0C7",
+  "featuredApps": [
+    "com.dhimantsoni.Recall"
+  ],
   "apps": [
     {
       "name": "Recall",
       "bundleIdentifier": "com.dhimantsoni.Recall",
       "developerName": "Dhimant Soni",
       "subtitle": "Anki flashcards with swipe-to-rate review.",
-      "localizedDescription": "Recall is an Anki client for iPhone built on Anki's Rust core. Review with swipes, sync with AnkiWeb, add and edit notes, search with Anki's syntax, see your stats and streak, and use Siri & Shortcuts.",
+      "localizedDescription": "Recall is an Anki client for iPhone built on Anki's own Rust core, so scheduling, card rendering and statistics match Anki desktop exactly.\n\n• Swipe to answer: left Again, down Hard, right Good, up Easy\n• Sync with AnkiWeb, or import .apkg files\n• Add and edit notes: Basic, Cloze, type-in-the-answer and more\n• Search with Anki's syntax, like deck:Spanish is:due\n• Statistics: forecast, reviews, card counts, true retention\n• Daily goal, streak and reminders\n• Flags, card info, suspend and bury\n• Siri & Shortcuts: cards due, start studying, add a note, sync\n\nRecall is free and open source (AGPL-3.0). It is not affiliated with Anki or AnkiWeb.",
       "iconURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/Recall/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "#30B0C7",
       "category": "education",
@@ -26,11 +30,49 @@
           "minOSVersion": "17.0"
         }
       ],
+      "screenshots": [
+        {
+          "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/1-decks.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/2-review.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/3-stats.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/4-search.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/5-add-note.png",
+          "width": 1179,
+          "height": 2556
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       }
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "Recall 0.1 is here",
+      "identifier": "recall-0.1",
+      "caption": "Swipe review, AnkiWeb sync, a note editor, search, stats and Siri. Tap to install.",
+      "date": "2026-12-05",
+      "tintColor": "#30B0C7",
+      "imageURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/docs/screenshots/1-decks.png",
+      "notify": false,
+      "appID": "com.dhimantsoni.Recall"
+    }
+  ]
 }
