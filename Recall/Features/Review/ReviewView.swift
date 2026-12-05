@@ -8,30 +8,41 @@
 import SwiftUI
 
 struct ReviewView: View {
+    private typealias Rating = Anki_Scheduler_CardAnswer.Rating
+
     @Environment(AnkiStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var session: ReviewSession
     @State private var drag: CGSize = .zero
     @State private var isFlyingOff = false
+    /// Set while a swiped card leaves: the rating's color fills the screen.
+    @State private var flood: Rating?
+    /// True for the instant before the next card springs in.
+    @State private var entering = false
 
     init(store: AnkiStore) {
         _session = State(initialValue: ReviewSession(store: store))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if session.isFinished {
-                CongratsView(info: session.congrats) { dismiss() }
-            } else if let rendered = session.rendered {
-                card(rendered)
-                answerBar
-            } else {
-                ProgressView().frame(maxHeight: .infinity)
+        ZStack {
+            wash.ignoresSafeArea()
+            VStack(spacing: 0) {
+                if session.isFinished {
+                    CongratsView(info: session.congrats) { dismiss() }
+                } else if let rendered = session.rendered {
+                    card(rendered)
+                    footer
+                } else {
+                    ProgressView().frame(maxHeight: .infinity)
+                }
             }
         }
-        .ignoresSafeArea(.container, edges: .bottom)
         .navigationTitle(session.deckName)
         .navigationBarTitleDisplayMode(.inline)
+        // No bar background: the rating wash should reach the top edge, and a card
+        // swiped up shouldn't disappear behind a dark band.
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) { countsView }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -46,6 +57,8 @@ struct ReviewView: View {
             session.stop()
             store.refreshDecks()
         }
+        .sensoryFeedback(.selection, trigger: session.side)
+        .sensoryFeedback(.impact(weight: .medium), trigger: flood) { _, new in new != nil }
         .alert("Error", isPresented: Binding(
             get: { session.errorMessage != nil },
             set: { if !$0 { session.errorMessage = nil } }
@@ -56,12 +69,68 @@ struct ReviewView: View {
         }
     }
 
-    // MARK: - Swipeable card
+    // MARK: - Ratings
+
+    private struct RatingStyle {
+        let word: String
+        let color: Color
+        let index: Int
+    }
+
+    private func style(_ rating: Rating) -> RatingStyle {
+        switch rating {
+        case .again: RatingStyle(word: "Again", color: .red, index: 0)
+        case .hard: RatingStyle(word: "Hard", color: .orange, index: 1)
+        case .easy: RatingStyle(word: "Easy", color: .blue, index: 3)
+        default: RatingStyle(word: "Good", color: .green, index: 2)
+        }
+    }
+
+    private func interval(_ index: Int) -> String {
+        session.buttonLabels.indices.contains(index) ? session.buttonLabels[index] : ""
+    }
+
+    // MARK: - Swipe geometry
 
     private static let swipeThreshold: CGFloat = 90
 
+    /// The rating the drag is heading toward, before it's committed.
+    private func direction(for d: CGSize) -> Rating? {
+        guard max(abs(d.width), abs(d.height)) > 8 else { return nil }
+        if abs(d.width) >= abs(d.height) {
+            return d.width > 0 ? .good : .again
+        }
+        return d.height < 0 ? .easy : .hard
+    }
+
+    /// 0 at rest, 1 at the commit threshold.
+    private func progress(for d: CGSize) -> CGFloat {
+        min(max(abs(d.width), abs(d.height)) / Self.swipeThreshold, 1)
+    }
+
+    /// The rating a release here would commit.
+    private func swipeRating(for d: CGSize) -> Rating? {
+        progress(for: d) >= 1 ? direction(for: d) : nil
+    }
+
+    // MARK: - Full-screen wash
+
+    private var wash: some View {
+        let rating = flood ?? direction(for: drag)
+        let p: CGFloat = flood != nil ? 1 : progress(for: drag)
+        return ZStack {
+            Color(.systemBackground)
+            if let rating {
+                style(rating).color.opacity(flood != nil ? 0.45 : 0.3 * p)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Card
+
     private func card(_ rendered: ReviewSession.Rendered) -> some View {
-        let active = swipeRating(for: drag)
+        let heading = direction(for: drag)
         return CardWebView(
             html: session.side == .question ? rendered.questionHTML : rendered.answerHTML,
             css: rendered.css,
@@ -73,57 +142,47 @@ struct ReviewView: View {
             onDrag: { drag = $0 },
             onDragEnded: endDrag
         )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color(.systemBackground))
+        .modifier(NoTopEdgeEffect())
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.secondary.opacity(0.3), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(heading.map { style($0).color } ?? Color.secondary.opacity(0.3),
+                        lineWidth: heading == nil ? 0.5 : 1 + 2 * progress(for: drag))
         )
-        .overlay { if session.side == .answer && drag != .zero { swipeHints(active: active) } }
+        .overlay { if let heading { stamp(heading) } }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .scaleEffect(entering ? 0.92 : 1)
+        .opacity(entering ? 0 : 1)
         .offset(drag)
         .rotationEffect(.degrees(Double(drag.width / 25)), anchor: .bottom)
-        .sensoryFeedback(.impact(weight: .light), trigger: active) { _, new in new != nil }
+        .sensoryFeedback(.impact(weight: .light), trigger: swipeRating(for: drag)) { _, new in new != nil }
+        .accessibilityAction(named: "Again") { rateWithoutSwipe(.again) }
+        .accessibilityAction(named: "Hard") { rateWithoutSwipe(.hard) }
+        .accessibilityAction(named: "Good") { rateWithoutSwipe(.good) }
+        .accessibilityAction(named: "Easy") { rateWithoutSwipe(.easy) }
     }
 
-    /// Word + interval at each edge; the one you're swiping toward lights up.
-    private func swipeHints(active: Anki_Scheduler_CardAnswer.Rating?) -> some View {
-        ZStack {
-            hint("Easy", .easy, index: 3, active: active).frame(maxHeight: .infinity, alignment: .top)
-            hint("Hard", .hard, index: 1, active: active).frame(maxHeight: .infinity, alignment: .bottom)
-            hint("Again", .again, index: 0, active: active).frame(maxWidth: .infinity, alignment: .leading)
-            hint("Good", .good, index: 2, active: active).frame(maxWidth: .infinity, alignment: .trailing)
+    /// Big rating word + next interval, stamped on the card as it's dragged.
+    private func stamp(_ rating: Rating) -> some View {
+        let s = style(rating)
+        let p = progress(for: drag)
+        return VStack(spacing: 2) {
+            Text(s.word)
+                .font(.system(size: 40, weight: .heavy, design: .rounded))
+            Text(interval(s.index))
+                .font(.title3.weight(.semibold).monospacedDigit())
         }
-        .padding(12)
+        .foregroundStyle(s.color)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(s.color, lineWidth: 3))
+        .rotationEffect(.degrees(-8))
+        .scaleEffect(0.8 + 0.2 * p)
+        .opacity(Double(p))
         .allowsHitTesting(false)
-        .transition(.opacity)
-    }
-
-    private func hint(_ word: String, _ rating: Anki_Scheduler_CardAnswer.Rating, index: Int, active: Anki_Scheduler_CardAnswer.Rating?) -> some View {
-        let isActive = active == rating
-        let interval = session.buttonLabels.indices.contains(index) ? session.buttonLabels[index] : ""
-        return VStack(spacing: 1) {
-            Text(word).font(isActive ? .headline : .caption.weight(.medium))
-            Text(interval).font(.caption2.monospacedDigit())
-        }
-        .foregroundStyle(isActive ? Color.primary : Color.secondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(isActive ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.clear), in: Capsule())
-        .opacity(active == nil || isActive ? 1 : 0.35)
-        .animation(.snappy(duration: 0.15), value: isActive)
-    }
-
-    private func swipeRating(for d: CGSize) -> Anki_Scheduler_CardAnswer.Rating? {
-        let t = Self.swipeThreshold
-        if abs(d.width) >= abs(d.height) {
-            if d.width > t { return .good }
-            if d.width < -t { return .again }
-        } else {
-            if d.height < -t { return .easy }
-            if d.height > t { return .hard }
-        }
-        return nil
     }
 
     private func endDrag(_ translation: CGSize, _ velocity: CGSize) {
@@ -140,14 +199,52 @@ struct ReviewView: View {
         case .easy: CGSize(width: translation.width, height: -1000)
         default: CGSize(width: translation.width, height: 1000)
         }
+        commit(rating, flyTo: off)
+    }
+
+    private func rateWithoutSwipe(_ rating: Rating) {
+        guard session.side == .answer, !isFlyingOff else { return }
+        commit(rating, flyTo: .zero)
+    }
+
+    /// Card leaves, the screen floods with the rating's color, then the next card springs in.
+    private func commit(_ rating: Rating, flyTo off: CGSize) {
         isFlyingOff = true
-        withAnimation(.easeIn(duration: 0.18)) { drag = off } completion: {
+        withAnimation(.easeIn(duration: 0.2)) {
+            drag = off
+            flood = rating
+        } completion: {
             session.answer(rating)
             var t = Transaction()
             t.disablesAnimations = true
-            withTransaction(t) { drag = .zero }
-            isFlyingOff = false
+            withTransaction(t) {
+                drag = .zero
+                entering = true
+            }
+            withAnimation(.spring(duration: 0.4, bounce: 0.25)) {
+                entering = false
+                flood = nil
+            } completion: {
+                isFlyingOff = false
+            }
         }
+    }
+
+    // MARK: - Footer hint
+
+    private var footer: some View {
+        Group {
+            if session.side == .question {
+                Text("Tap the card to see the answer")
+            } else {
+                Text("\(Image(systemName: "arrow.left")) Again   \(Image(systemName: "arrow.down")) Hard   \(Image(systemName: "arrow.up")) Easy   Good \(Image(systemName: "arrow.right"))")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .opacity(drag == .zero && !isFlyingOff ? 1 : 0)
+        .animation(.easeOut(duration: 0.15), value: drag == .zero)
     }
 
     // MARK: - Top bar
@@ -167,88 +264,17 @@ struct ReviewView: View {
             .fontWeight(active ? .bold : .regular)
             .underline(active)
     }
-
-    @ViewBuilder
-    private var answerBar: some View {
-        Group {
-            if session.side == .question {
-                Button {
-                    session.showAnswer()
-                } label: {
-                    Text("Show Answer")
-                        .font(.body.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(StripButtonStyle())
-                .background(stripShape.stroke(Color.secondary.opacity(0.35), lineWidth: 0.5))
-            } else {
-                HStack(spacing: 0) {
-                    ease("Again", .again, index: 0)
-                    divider
-                    ease("Hard", .hard, index: 1)
-                    divider
-                    ease("Good", .good, index: 2)
-                    divider
-                    ease("Easy", .easy, index: 3)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .clipShape(stripShape)
-                .background(stripShape.stroke(Color.secondary.opacity(0.35), lineWidth: 0.5))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        // Same inset from the bottom edge as from the sides, so the corners nest.
-        .padding(.bottom, Self.edgeInset)
-        .sensoryFeedback(.selection, trigger: session.side)
-    }
-
-    private static let edgeInset: CGFloat = 16
-
-    /// Bottom corners follow the screen's corner curve; top corners stay tight.
-    private var stripShape: AnyShape {
-        if #available(iOS 26.0, *) {
-            AnyShape(ConcentricRectangle(corners: .concentric(minimum: 16), isUniform: false))
-        } else {
-            AnyShape(UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 38,
-                bottomTrailingRadius: 38, topTrailingRadius: 16, style: .continuous
-            ))
-        }
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.25))
-            .frame(width: 0.5)
-            .padding(.vertical, 10)
-    }
-
-    private func ease(_ title: String, _ rating: Anki_Scheduler_CardAnswer.Rating, index: Int) -> some View {
-        Button {
-            session.answer(rating)
-        } label: {
-            VStack(spacing: 3) {
-                Text(title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                Text(session.buttonLabels.indices.contains(index) ? session.buttonLabels[index] : " ")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(StripButtonStyle())
-    }
 }
 
-/// Flat segment: no fill at rest, a light wash while pressed.
-private struct StripButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.secondary.opacity(0.15) : .clear)
+/// The card's web view is a scroll view, so iOS 26 paints a scroll-edge effect
+/// under the nav bar whenever the card slides beneath it. Turn that off.
+private struct NoTopEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
     }
 }
 
