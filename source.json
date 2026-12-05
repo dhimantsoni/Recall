@@ -1,0 +1,36 @@
+{
+  "name": "Recall",
+  "identifier": "com.dhimantsoni.recall.source",
+  "subtitle": "An iOS Anki client built on Anki's own Rust core.",
+  "website": "https://github.com/dhimantsoni/Recall",
+  "iconURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/Recall/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "tintColor": "#30B0C7",
+  "apps": [
+    {
+      "name": "Recall",
+      "bundleIdentifier": "com.dhimantsoni.Recall",
+      "developerName": "Dhimant Soni",
+      "subtitle": "Anki flashcards with swipe-to-rate review.",
+      "localizedDescription": "Recall is an Anki client for iPhone built on Anki's Rust core. Review with swipes, sync with AnkiWeb, add and edit notes, search with Anki's syntax, see your stats and streak, and use Siri & Shortcuts.",
+      "iconURL": "https://raw.githubusercontent.com/dhimantsoni/Recall/main/Recall/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#30B0C7",
+      "category": "education",
+      "versions": [
+        {
+          "version": "0.1",
+          "buildVersion": "1",
+          "date": "2026-12-05T09:40:45Z",
+          "localizedDescription": "First release: swipe review, AnkiWeb sync, note editor, card actions, search, stats, study habits, Siri & Shortcuts.",
+          "downloadURL": "https://github.com/dhimantsoni/Recall/releases/download/v0.1/Recall.ipa",
+          "size": 11667827,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

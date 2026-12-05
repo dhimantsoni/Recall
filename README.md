@@ -35,12 +35,24 @@ open Recall.xcodeproj
 
 ## Sideloading with AltServer
 
+**Easiest:** add the AltStore source, then install Recall from it. New releases show up as updates.
+
+1. In AltStore: **Sources → +**, and paste
+   `https://raw.githubusercontent.com/dhimantsoni/Recall/main/source.json`
+2. Open the Recall source and tap **Free** to install.
+
+Or build the IPA yourself:
+
 ```bash
 scripts/build-ipa.sh        # → build/Recall.ipa (unsigned; AltStore re-signs it)
 ```
 
 Then in AltStore on the phone: **My Apps → + → Recall.ipa**. Free Apple IDs need a refresh every
 7 days. AltStore does that automatically when AltServer is running on the same Wi-Fi.
+
+To publish a new version: bump Version in Xcode, run `scripts/release.sh "what changed"` (builds the
+IPA, creates the GitHub release and adds the version to `source.json`), then merge the
+`source.json` change to main.
 
 ## Using it
 
@@ -86,5 +98,5 @@ Commit the submodule bump together with the regenerated `Recall/Generated/` file
 
 ## License
 
-Anki is AGPL-3.0, and this app links it, so this project is AGPL-3.0 too. That's fine for
-personal use. If you ever distribute it, you must offer the source.
+Recall is licensed under the [GNU Affero General Public License v3.0](LICENSE). It links Anki's
+Rust core, which is AGPL-3.0, so Recall uses the same license.
